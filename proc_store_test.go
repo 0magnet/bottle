@@ -68,6 +68,8 @@ func TestProcStore(t *testing.T) {
 		`run gz code=2 err=false out="no tty\n"`,
 		`run plain code=2 err=false out="no tty\n"`,
 		`has gz=true err=<nil>`,
+		`rename err=<nil>`,
+		`run renamed code=2 err=false out="no tty\n"`,
 		`remove err=<nil>`,
 		`has gz=false`,
 	}

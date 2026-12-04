@@ -76,3 +76,20 @@ func procJS() (js.Value, error) {
 	}
 	return proc, nil
 }
+
+// StoreRename moves a stored program from one key to another, as an
+// installer does once it knows the hash of what it stored.
+func StoreRename(from, to string) error {
+	proc, err := procJS()
+	if err != nil {
+		return err
+	}
+	v, err := await(proc.Call("storeRename", from, to))
+	if err != nil {
+		return err
+	}
+	if !v.Truthy() {
+		return errors.New("proc: no stored program " + from)
+	}
+	return nil
+}

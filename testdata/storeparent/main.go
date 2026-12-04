@@ -40,8 +40,10 @@ func main() {
 	}
 	ok, err := proc.StoreHas("gz")
 	fmt.Printf("has gz=%v err=%v\n", ok, err)
-	fmt.Printf("remove err=%v\n", proc.StoreRemove("gz"))
-	ok, _ = proc.StoreHas("gz")
+	fmt.Printf("rename err=%v\n", proc.StoreRename("gz", "gz2"))
+	fmt.Printf("run renamed %s\n", run("gz2"))
+	fmt.Printf("remove err=%v\n", proc.StoreRemove("gz2"))
+	ok, _ = proc.StoreHas("gz2")
 	fmt.Printf("has gz=%v\n", ok)
-	fmt.Printf("run removed %s\n", run("gz"))
+	fmt.Printf("run removed %s\n", run("gz2"))
 }

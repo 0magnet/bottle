@@ -17,7 +17,8 @@
 //   with opts.stamp are compiled once per path and stamp: proc.cached(path,
 //   stamp) says when a spawn needs no bytes at all.
 // - An installed program lives in the program store, Cache Storage beside
-//   jsfs, under a key: proc.storePut(key, body, gz), storeHas, storeRemove.
+//   jsfs, under a key: proc.storePut(key, body, gz), storeHas, storeRemove,
+//   storeRename.
 //   opts.store names the key to run; its module is compiled once per key.
 // - The child shares globalThis.fs (jsfs) and globalThis.vnet — that sharing
 //   is the whole point: a parent writes $WORK, the child compiler reads it.
@@ -1038,6 +1039,23 @@ self.onmessage = async (ev) => {
 		if (c) return c.delete(storeRequest(key));
 		return storeMem.delete(key);
 	}
+	// storeRename moves a stored program to another key, as an installer does
+	// once the hash of what it stored is known. It reports whether from held one.
+	async function storeRename(from, to) {
+		const c = await storeCache();
+		if (c) {
+			const r = await c.match(storeRequest(from));
+			if (!r) return false;
+			await c.put(storeRequest(to), r);
+			await c.delete(storeRequest(from));
+		} else {
+			if (!storeMem.has(from)) return false;
+			storeMem.set(to, storeMem.get(from));
+			storeMem.delete(from);
+		}
+		moduleCache.delete("store:" + from);
+		return true;
+	}
 	async function compileStored(key) {
 		const r = await storeGet(key);
 		if (!r) throw new Error("proc: no stored program " + key);
@@ -1050,7 +1068,7 @@ self.onmessage = async (ev) => {
 		spawn, spawnWorker, pipeSink, pipeSource, assets,
 		resize, tty: ttyOf, self, environ, argv: argvOf, cached,
 		registerModule, registerURL, compileURL,
-		storePut, storeGet, storeHas, storeRemove,
+		storePut, storeGet, storeHas, storeRemove, storeRename,
 		// The two page-lifetime registries. Exposed so a page can name them
 		// under its own globals (a child's Go signal handler registers into
 		// proc.signals by whatever alias the page gave it) and so an operator
