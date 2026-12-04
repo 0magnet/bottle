@@ -72,6 +72,20 @@ func TestProcStore(t *testing.T) {
 		`run renamed code=2 err=false out="no tty\n"`,
 		`remove err=<nil>`,
 		`has gz=false`,
+		`raw sha matches=true`,
+		`open missing err=true`,
+		`index err=<nil>`,
+		`mount err=<nil>`,
+		`ls [kid] err=<nil>`,
+		`stat size=true err=<nil>`,
+		`read equal=true err=<nil>`,
+		`head="\x00asm"`,
+		`write refused=true`,
+		`keyof=plain true`,
+		`keyof outside=false`,
+		`persist=false err=<nil>`,
+		`gone stat err=true`,
+		`gone ls=0`,
 	}
 	got := string(out)
 	for _, w := range want {

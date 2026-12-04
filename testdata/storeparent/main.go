@@ -8,7 +8,9 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/0magnet/bottle/proc"
@@ -46,4 +48,54 @@ func main() {
 	ok, _ = proc.StoreHas("gz2")
 	fmt.Printf("has gz=%v\n", ok)
 	fmt.Printf("run removed %s\n", run("gz2"))
+	mountCheck(child)
+}
+
+// mountCheck reads the store raw and through a store mount.
+func mountCheck(child []byte) {
+	r, err := proc.StoreOpen("plain")
+	if err != nil {
+		fmt.Println("open:", err)
+		return
+	}
+	h := sha256.New()
+	_, _ = io.Copy(h, r)
+	_ = r.Close()
+	want := sha256.Sum256(child)
+	fmt.Printf("raw sha matches=%v\n", bytes.Equal(h.Sum(nil), want[:]))
+	_, err = proc.StoreOpen("nothing")
+	fmt.Printf("open missing err=%v\n", err != nil)
+	fmt.Printf("index err=%v\n", proc.StoreIndexSet("kid", &proc.StoreEntry{Key: "plain", URL: "x", Size: int64(len(child)), Wasm: int64(len(child))}))
+	fmt.Printf("index ghost err=%v\n", proc.StoreIndexSet("ghost", &proc.StoreEntry{Key: "gone", Wasm: 1}))
+	fmt.Printf("mount err=%v\n", proc.StoreMount("/opt/store"))
+	ents, err := os.ReadDir("/opt/store")
+	var names []string
+	for _, e := range ents {
+		names = append(names, e.Name())
+	}
+	fmt.Printf("ls %v err=%v\n", names, err)
+	fi, err := os.Stat("/opt/store/kid")
+	fmt.Printf("stat size=%v err=%v\n", err == nil && fi.Size() == int64(len(child)), err)
+	b, err := os.ReadFile("/opt/store/kid")
+	fmt.Printf("read equal=%v err=%v\n", bytes.Equal(b, child), err)
+	f, err := os.Open("/opt/store/kid")
+	if err == nil {
+		head := make([]byte, 4)
+		_, _ = io.ReadFull(f, head)
+		_ = f.Close()
+		fmt.Printf("head=%q\n", head)
+	}
+	err = os.WriteFile("/opt/store/new", []byte("x"), 0o644)
+	fmt.Printf("write refused=%v\n", err != nil)
+	key, ok := proc.StoreKeyOf("/opt/store/kid")
+	fmt.Printf("keyof=%s %v\n", key, ok)
+	_, ok = proc.StoreKeyOf("/bin/child")
+	fmt.Printf("keyof outside=%v\n", ok)
+	p, err := proc.StorePersist()
+	fmt.Printf("persist=%v err=%v\n", p, err)
+	_ = proc.StoreRemove("plain")
+	_, err = os.Stat("/opt/store/kid")
+	fmt.Printf("gone stat err=%v\n", err != nil)
+	ents, _ = os.ReadDir("/opt/store")
+	fmt.Printf("gone ls=%d\n", len(ents))
 }
