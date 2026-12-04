@@ -76,6 +76,12 @@ const start = (o) => {
 	h = start({ tty: undefined });
 	results.push('notty=' + await h.p.exited);
 
+	// what fstat says of fds 0-2: the terminal, stdin piped into it, no tty
+	for (const tty of [{ cols: 80, rows: 24 }, { cols: 80, rows: 24, stdinPiped: true }, undefined]) {
+		h = start({ tty, env: { STDMODES: '1' } });
+		results.push('stdmodes=' + await h.p.exited + ' ' + JSON.stringify(h.text));
+	}
+
 	// from a mount on the PATH, which can only be read asynchronously
 	const far = new Map([['/bin/child', CHILD]]);
 	const fh = new Map(); let nfh = 1;
@@ -178,6 +184,9 @@ func TestProcTTY(t *testing.T) {
 		`again=5`,
 		`kill=true code=130 again=false tty=null resize=false`,
 		`notty=2`,
+		`stdmodes=3 "modes char char char\n"`,
+		`stdmodes=3 "modes fifo char char\n"`,
+		`stdmodes=3 "modes fifo fifo fifo\n"`,
 		`mounted=2 "no tty\n"`,
 		`missing=127 "nochild: not found\n"`,
 	}

@@ -19,6 +19,10 @@ import (
 
 func main() {
 	t, ok := proc.Term()
+	if proc.Getenv("STDMODES") != "" {
+		stdModesPrint()
+		os.Exit(3)
+	}
 	if !ok {
 		fmt.Println("no tty")
 		os.Exit(2)
@@ -42,4 +46,24 @@ func main() {
 	}
 	fmt.Fprintln(out, "eof")
 	os.Exit(5)
+}
+
+// stdModesPrint prints what fstat says stdin, stdout and stderr are: a
+// terminal ("char"), a pipe ("fifo"), or the error.
+func stdModesPrint() {
+	var modes []string
+	for _, f := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
+		fi, err := f.Stat()
+		switch {
+		case err != nil:
+			modes = append(modes, err.Error())
+		case fi.Mode()&os.ModeCharDevice != 0:
+			modes = append(modes, "char")
+		case fi.Mode()&os.ModeNamedPipe != 0:
+			modes = append(modes, "fifo")
+		default:
+			modes = append(modes, fi.Mode().String())
+		}
+	}
+	fmt.Println("modes " + strings.Join(modes, " "))
 }
