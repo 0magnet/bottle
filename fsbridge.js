@@ -131,10 +131,10 @@
 				try {
 					j = enc.encode(JSON.stringify(out));
 				} catch (e) {
-					j = enc.encode(JSON.stringify({ err: 'fsbridge: unserializable reply: ' + ((e && e.message) || e) }));
+					j = enc.encode(JSON.stringify({ err: 'fsbridge: unserializable reply: ' + ((e && e.message) || e), code: 'EIO' }));
 				}
 				if (j.length > bytes.length) {
-					j = enc.encode(JSON.stringify({ err: 'fsbridge: reply header too large (' + j.length + ' bytes)' }));
+					j = enc.encode(JSON.stringify({ err: 'fsbridge: reply header too large (' + j.length + ' bytes)', code: 'EIO' }));
 					tail = null;
 				}
 				bytes.set(j, 0);
@@ -182,7 +182,7 @@
 						out = r.out;
 						tail = r.tail || null;
 					} catch (e) {
-						out = { err: String((e && e.message) || e), code: e && e.code };
+						out = { err: String((e && e.message) || e), code: errnoOf(e) };
 					}
 
 					if (globalThis.fsbridge.debug) globalThis.fsbridge.debug('reply', out && out.err ? out.err : 'ok', tail ? tail.length : 0);
@@ -294,7 +294,7 @@
 				const tn = Atomics.load(ctl, BLEN);
 				const out = JSON.parse(decodeShared(bytes, 0, jn));
 				const rtail = tn ? copyOut(bytes, jn, tn) : null;
-				if (out && out.err) throw Object.assign(new Error(out.err), { code: out.code });
+				if (out && out.err) throw Object.assign(new Error(out.err), { code: errnoOf({ code: out.code, message: out.err }) });
 				return { v: out.v, tail: rtail, total: out.total };
 			};
 
@@ -442,7 +442,7 @@
 				try {
 					port.postMessage({ id: id, v: await handle(m, a) });
 				} catch (e) {
-					port.postMessage({ id: id, err: String((e && e.message) || e), code: e && e.code });
+					port.postMessage({ id: id, err: String((e && e.message) || e), code: errnoOf(e) });
 				}
 			};
 			return () => { port.onmessage = null; port.close(); };
@@ -461,7 +461,7 @@
 				const w = waiting.get(r.id);
 				if (!w) return;
 				waiting.delete(r.id);
-				if (r.err) w.rej(Object.assign(new Error(r.err), { code: r.code }));
+				if (r.err) w.rej(Object.assign(new Error(r.err), { code: errnoOf({ code: r.code, message: r.err }) }));
 				else w.res(r.v);
 			};
 			const call = (m, a) => new Promise((res, rej) => {
@@ -680,9 +680,22 @@
 
 	function cbCall(owner, m, args) {
 		return new Promise((res, rej) => {
-			if (!owner || typeof owner[m] !== 'function') { rej(new Error('fsbridge: no method ' + m)); return; }
+			if (!owner || typeof owner[m] !== 'function') { rej(Object.assign(new Error('fsbridge: no method ' + m), { code: 'ENOSYS' })); return; }
 			owner[m].apply(owner, args.concat([(err, v) => (err ? rej(err) : res(v))]));
 		});
+	}
+
+	// errnoOf names e's errno for a reply. Go's syscall mapJSError panics on a
+	// code it does not know (src/syscall/fs_js.go), so anything else is EIO.
+	const ERRNOS = new Set(['ENOENT', 'EEXIST', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM',
+		'EBADF', 'EINVAL', 'ENOTEMPTY', 'EPIPE', 'ENOSYS', 'EIO', 'ENOSPC', 'EROFS', 'EMFILE',
+		'EXDEV', 'ELOOP', 'ENAMETOOLONG', 'EAGAIN', 'ENOTSUP', 'ETIMEDOUT', 'ECONNREFUSED',
+		'EINTR', 'ESPIPE', 'EFBIG', 'ENXIO', 'EBUSY']);
+	function errnoOf(e) {
+		const c = e && e.code;
+		if (typeof c === 'string' && ERRNOS.has(c)) return c;
+		const m = /\b(E[A-Z]+)\b/.exec(String((e && e.message) || e || ''));
+		return m && ERRNOS.has(m[1]) ? m[1] : 'EIO';
 	}
 
 	// stat objects carry is*() methods that JSON drops; strip them on the way
