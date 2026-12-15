@@ -14,13 +14,13 @@
 #   install https://HOST/dl/go/go.json        # in the desk
 pkgname=go
 pkgver=1.27.4
-pkgrel=1
+pkgrel=2
 pkgdesc="The Go toolchain for the skywire wasm desk (js/wasm)"
 arch=('any')
 url="https://go.dev"
 license=('BSD-3-Clause')
 makedepends=('go' 'git' 'jq')
-_shipwright=abd0e49d3691aca3b6c8ec4d14f7b8c92670baa3
+_shipwright=e9b7fa99de23a344e6a1f3e967b60fa14dce7ee3
 source=("shipwright::git+https://github.com/0magnet/shipwright.git#commit=${_shipwright}")
 sha256sums=('SKIP')
 options=('!strip' '!debug')
