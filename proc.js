@@ -25,7 +25,8 @@
 //   is the whole point: a parent writes $WORK, the child compiler reads it.
 //   When it exits, the vnet claims it could not unlisten are released for it.
 // - stdio is per-process. fds 1/2 route to the caller's stdout/stderr sinks
-//   and fd 0 pulls from stdin; unset streams inherit the page defaults. The
+//   and fd 0 pulls from stdin; unset streams inherit those of the process
+//   that spawned the child, or the page defaults when no process did. The
 //   active set is swapped around each wasm execution slice (each _resume is
 //   synchronous and atomic on the one JS thread), so interleaved processes
 //   never cross streams. Pipe them together with proc.pipe().
@@ -463,11 +464,15 @@
 		// the caller the write end through the handle's stdin.
 		let stdinR = -1, stdinW = -1;
 		if (opts.stdin === "pipe") [stdinR, stdinW] = jsfs.pipe();
+		// A stream the caller leaves unset is inherited, as across exec: from
+		// the process spawning it when a process is (go run's program prints
+		// where go prints), from the page otherwise.
+		const parent = active || pageDefaults;
 		const myStdio = {
-			stdout: opts.stdout || pageDefaults.stdout,
-			stderr: opts.stderr || pageDefaults.stderr,
-			stdin: typeof opts.stdin === "function" ? opts.stdin : pageDefaults.stdin,
-			stdinPipe: stdinR,
+			stdout: opts.stdout || parent.stdout,
+			stderr: opts.stderr || parent.stderr,
+			stdin: typeof opts.stdin === "function" ? opts.stdin : parent.stdin,
+			stdinPipe: stdinR >= 0 || opts.stdin !== undefined || !active ? stdinR : active.stdinPipe,
 			// A child with a tty has its fds on that terminal, except a stdin
 			// its parent said is piped from elsewhere.
 			terminal: (fd) => !!opts.tty && !(fd === 0 && opts.tty.stdinPiped),
