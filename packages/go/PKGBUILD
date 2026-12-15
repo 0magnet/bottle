@@ -1,0 +1,120 @@
+# Maintainer: Moses Narrow <moe_narrow@use.startmail.com>
+#
+# The Go toolchain as a desk package: go, gofmt, compile, link and asm built
+# for js/wasm with shipwright's GOROOT overlay, which runs cmd/go's children
+# through bottle's proc.spawn, plus the standard library's source.
+#
+# wasm is no makepkg arch, so as cc.deb.PKGBUILD does for a .deb this builds
+# for arch any, lays the tree out in package(), and writes what websh's
+# install reads instead of an Arch package: NAME-VER-REL-wasm.tar.gz and its
+# manifest NAME-VER-REL-wasm.json (name, version, sha256, size, programs,
+# files), plus NAME.json, the same manifest under a name that stays put.
+#
+#   makepkg -d    # the outputs land in $PKGDEST, else beside this file
+#   install https://HOST/dl/go/go.json        # in the desk
+pkgname=go
+pkgver=1.27.4
+pkgrel=1
+pkgdesc="The Go toolchain for the skywire wasm desk (js/wasm)"
+arch=('any')
+url="https://go.dev"
+license=('BSD-3-Clause')
+makedepends=('go' 'git' 'jq')
+_shipwright=abd0e49d3691aca3b6c8ec4d14f7b8c92670baa3
+source=("shipwright::git+https://github.com/0magnet/shipwright.git#commit=${_shipwright}")
+sha256sums=('SKIP')
+options=('!strip' '!debug')
+
+# The tools in the package and where cmd/go looks for them.
+_tools=(compile link asm)
+_programs=(go gofmt)
+
+build() {
+	# The toolchain of exactly this version, fetched and checked by the go
+	# command, is the one built and the one whose source is shipped.
+	# It is copied out of the module cache, as go build refuses an overlay
+	# over a file there.
+	export GOFLAGS= GOWORK=off CGO_ENABLED=0
+	if [ ! -x "${srcdir}/goroot/bin/go" ]; then
+		cp -r --no-preserve=mode "$(GOTOOLCHAIN="go${pkgver}" go env GOROOT)" "${srcdir}/goroot"
+		chmod +x "${srcdir}"/goroot/bin/* "${srcdir}"/goroot/pkg/tool/*/*
+	fi
+	export GOROOT="${srcdir}/goroot" GOTOOLCHAIN=local PATH="${srcdir}/goroot/bin:${PATH}"
+	local _goroot="${GOROOT}"
+	local _ov="${srcdir}/shipwright/overlay"
+	jq -n --arg r "${_goroot}/src" --arg o "${_ov}" '{Replace: {
+		($r + "/syscall/fs_js.go"): ($o + "/fs_js.go"),
+		($r + "/syscall/syscall_js.go"): ($o + "/syscall_js.go"),
+		($r + "/os/pipe_wasm.go"): ($o + "/pipe_wasm.go"),
+		($r + "/cmd/go/internal/lockedfile/internal/filelock/filelock_other.go"): ($o + "/filelock_other.go"),
+		($r + "/os/exec/lp_wasm.go"): ($o + "/lp_wasm.go"),
+		($r + "/cmd/internal/sys/args.go"): ($o + "/args.go"),
+		($r + "/cmd/go/internal/cfg/buildp_js.go"): ($o + "/buildp_js.go"),
+		($r + "/cmd/go/internal/vnet/vnet_js.go"): ($o + "/vnet_js.go"),
+		($r + "/cmd/go/proxy_js.go"): ($o + "/proxy_js.go"),
+		($r + "/cmd/go/roots_js.go"): ($o + "/roots_js.go")
+	}}' > "${srcdir}/overlay.json"
+	mkdir -p "${srcdir}/out"
+	cd "${_goroot}/src"
+	# -trimpath keeps this machine's paths out, and the GOROOT the desk's
+	# cmd/go finds with no GOROOT set is where package() puts the tree.
+	local _t
+	for _t in "${_programs[@]}" "${_tools[@]}"; do
+		GOOS=js GOARCH=wasm go build -trimpath -overlay "${srcdir}/overlay.json" \
+			-ldflags="-s -w -X=runtime.defaultGOROOT=/usr/lib/go" \
+			-o "${srcdir}/out/${_t}" "cmd/${_t}"
+	done
+}
+
+package() {
+	local _goroot="${srcdir}/goroot"
+	local _root="${pkgdir}/usr/lib/go"
+	local _t
+	install -d "${_root}/bin" "${_root}/pkg/tool/js_wasm" "${_root}/pkg/include" "${pkgdir}/usr/bin"
+	for _t in "${_programs[@]}"; do
+		install -m755 "${srcdir}/out/${_t}" "${_root}/bin/${_t}"
+		ln -s "../lib/go/bin/${_t}" "${pkgdir}/usr/bin/${_t}"
+	done
+	for _t in "${_tools[@]}"; do
+		install -m755 "${srcdir}/out/${_t}" "${_root}/pkg/tool/js_wasm/${_t}"
+	done
+	install -m644 "${_goroot}"/pkg/include/*.h "${_root}/pkg/include/"
+	install -m644 "${_goroot}/VERSION" "${_root}/VERSION"
+	# A tab cannot fetch another toolchain, so a go.mod asking for one fails
+	# plainly instead of trying.
+	sed 's/^GOTOOLCHAIN=.*/GOTOOLCHAIN=local/' "${_goroot}/go.env" > "${_root}/go.env"
+	# The standard library's source, without its tests and testdata, and
+	# without cmd, whose tools are the programs above.
+	(
+		cd "${_goroot}"
+		{
+			find src -path src/cmd -prune -o \( -name '*.go' -o -name '*.s' -o -name '*.h' \) \
+				-not -name '*_test.go' -not -path '*/testdata/*' -print
+			echo src/go.mod
+			echo src/go.sum
+			echo src/vendor/modules.txt
+		} | while read -r _f; do
+			install -Dm644 "${_f}" "${_root}/${_f}"
+		done
+	)
+	install -Dm644 "${_goroot}/LICENSE" "${pkgdir}/usr/share/licenses/go/LICENSE"
+
+	local _name="${pkgname}-${pkgver}-${pkgrel}-wasm"
+	local _out="${PKGDEST:-${startdir}}"
+	cd "${pkgdir}"
+	tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \
+		-cf - usr | gzip -9n > "${_out}/${_name}.tar.gz"
+	local _sum _size
+	_sum=$(sha256sum "${_out}/${_name}.tar.gz" | cut -d' ' -f1)
+	_size=$(stat -c %s "${_out}/${_name}.tar.gz")
+	find usr \( -type f -o -type l \) | sort | jq -R . | jq -s \
+		--arg name "${pkgname}" --arg version "${pkgver}-${pkgrel}" \
+		--arg archive "${_name}.tar.gz" --arg sha "${_sum}" --argjson size "${_size}" \
+		'{name: $name, version: $version, archive: $archive, sha256: $sha, size: $size,
+		  programs: {go: "usr/lib/go/bin/go", gofmt: "usr/lib/go/bin/gofmt"}, files: .}' \
+		> "${_out}/${_name}.json"
+	cp "${_out}/${_name}.json" "${_out}/${pkgname}.json"
+	# The desk package is written; makepkg would otherwise go on to make an
+	# Arch package of the tree.
+	exit
+}
