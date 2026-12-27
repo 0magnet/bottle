@@ -56,7 +56,7 @@ func TestJSFSResize(t *testing.T) {
 	if err := os.WriteFile(script, append(append([]byte{}, JSFS()...), jsfsResizeScript...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, script).CombinedOutput()
+	out, err := exec.Command(node, script).CombinedOutput() //nolint:gosec
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
